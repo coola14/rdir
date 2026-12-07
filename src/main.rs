@@ -1,3 +1,4 @@
+use std::time;
 use std::io;
 use std::fs;
 use std::fmt;
@@ -6,6 +7,35 @@ use std::env;
 struct DirectorySummary {
     root_dir: String,
     path_index: Vec<String>,
+}
+
+#[derive(Debug)]
+struct FileStat {
+    fname: String,
+    size: u64,
+    is_file: bool,
+    read_only: bool,
+    created: time::SystemTime,
+
+}
+impl FileStat {
+    fn print(&self) -> io::Result<()> {
+        println!(
+        "
+        Name:           {}\n
+        Size:           {}\n
+        Type:           {}\n
+        Permissions:    {}\n
+        Created:        {:#?}
+        ", 
+        self.fname, 
+        self.size, 
+        self.is_file, 
+        self.read_only, 
+        self.created);
+        Ok(())
+    }
+
 }
 
 impl fmt::Display for DirectorySummary {
@@ -17,7 +47,7 @@ impl fmt::Display for DirectorySummary {
         }
         Ok(())
     }
-}   
+}
 
 fn scan(root_dir: &str) -> io::Result<Vec<String>> {
     let mut f = Vec::new();
@@ -32,9 +62,28 @@ fn scan(root_dir: &str) -> io::Result<Vec<String>> {
     Ok(f)
 }
 
+fn stat_selected(fname: String, path_index: Vec<String>) -> io::Result<FileStat> {
+    if !path_index.contains(&fname) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "not found"));
+    }
+    let m = fs::metadata(&fname)?;
+    let size = m.len();
+    let is_file = m.file_type().is_file();
+    let read_only = m.permissions().readonly();
+    let created = m.created()?;
+
+    Ok(FileStat{
+        fname, 
+        size,
+        is_file,
+        read_only,
+        created,
+    })
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
-    let root_dir = args.get(1).map(|s| s.as_str()).unwrap_or("test_dir");
+    let root_dir = args.get(1).map(|s| s.as_str()).unwrap_or("queue");
 
     let path_index = scan(root_dir)?;
     let summary = DirectorySummary {
@@ -45,4 +94,22 @@ fn main() -> io::Result<()> {
 
     Ok(())
 }      
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use io::ErrorKind;
+
+    #[test]
+    fn stat_invalid_name() {
+        let err = stat_selected("bad".to_string(), vec!["real.txt".to_string()]).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::NotFound);
+    }   
+    #[test]
+    fn stat_correct_name_wrong_index() -> () {
+        let result = stat_selected("real.txt".to_string(), vec!["other.txt".to_string()]);
+        assert!(result.is_err());
+    }
+}
 
