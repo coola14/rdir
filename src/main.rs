@@ -3,53 +3,46 @@ use std::io;
 use std::fs;
 use std::fmt;
 use std::env;
+use std::path;
+use std::ffi::OsString;
 
 struct DirectorySummary {
     root_dir: String,
-    path_index: Vec<String>,
+    files: Vec<String>,
 }
 
 #[derive(Debug)]
 struct FileStat {
-    fname: String,
+    name: OsString,
     size: u64,
     is_file: bool,
     read_only: bool,
-    created: time::SystemTime,
-
+    modified: time::SystemTime,
 }
 impl FileStat {
-    fn print(&self) -> io::Result<()> {
+    fn print(&self) {
         println!(
         "
         Name:           {}\n
         Size:           {}\n
-        Type:           {}\n
-        Permissions:    {}\n
-        Created:        {:#?}
+        File:           {}\n
+        Read Only:      {}\n
+        Modified:       {:#?}
         ", 
-        self.fname, 
+        self.name.to_string_lossy(), 
         self.size, 
         self.is_file, 
         self.read_only, 
-        self.created);
-        Ok(())
+        self.modified);
     }
 
-}
-
-impl fmt::Display for DirectorySummary {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Root:         {}", self.root_dir)?;
-        writeln!(f, "Total items:  {}\n", self.path_index.len())?;
-        for (i, p) in self.path_index.iter().enumerate() {
-            writeln!(f, "{:>4}  {}", i + 1, p)?;
-        }
-        Ok(())
-    }
 }
 
 fn scan(root_dir: &str) -> io::Result<Vec<String>> {
+    if root_dir == "" {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "please specify a directory name"));
+    }
+
     let mut f = Vec::new();
     for entry in fs::read_dir(root_dir)? {
         let path = entry?.path();
@@ -62,37 +55,42 @@ fn scan(root_dir: &str) -> io::Result<Vec<String>> {
     Ok(f)
 }
 
-fn stat_selected(fname: String, path_index: &[String]) -> io::Result<FileStat> {
-    if !path_index.contains(&fname) {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "not found"));
+fn stat_selected(target: path::PathBuf) -> io::Result<FileStat> {
+    if target.as_os_str().is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "empty path argument supplied"));
     }
-    let m = fs::metadata(&fname)?;
+    env::set_current_dir("queue")?;
+    let m = fs::metadata(&target)?;
+    let name = target.file_name().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "path has no file name")
+    })?.to_os_string();
+
     let size = m.len();
     let is_file = m.file_type().is_file();
     let read_only = m.permissions().readonly();
-    let created = m.created()?;
+    let modified = m.modified()?;
 
     Ok(FileStat{
-        fname, 
+        name, 
         size,
         is_file,
         read_only,
-        created,
+        modified,
     })
 }
 
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
-    let root_dir = args.get(1).map(|s| s.as_str()).unwrap_or("queue");
+    let root_dir = args.get(1).map(|s| s.to_string()).unwrap_or("queue".to_string());
 
-    let path_index = scan(root_dir)?;
-    let fstat = stat_selected("mhelpehp".to_string(), &path_index)?;
-    fstat.print()?;
-    let summary = DirectorySummary {
-        root_dir: root_dir.to_string(),
-        path_index,
+    let files= scan(root_dir.as_str())?;
+    let d = DirectorySummary{
+        root_dir,
+        files,
     };
-    println!("{}", summary);
+    println!("Dir: {}\nFiles {:#?}", d.root_dir, d.files);
+    let sblock = stat_selected(path::PathBuf::from("one.two"))?; 
+    sblock.print();
 
     Ok(())
 }      
@@ -105,13 +103,18 @@ mod tests {
 
     #[test]
     fn stat_invalid_name() {
-        let err = stat_selected("bad".to_string(), &["other.txt".to_string()]).unwrap_err();
+        let err = stat_selected(path::PathBuf::from("test")).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
     }   
     #[test]
     fn stat_correct_name_wrong_index() -> () {
-        let result = stat_selected("real.txt".to_string(), &["other.txt".to_string()]);
+        let result = stat_selected(path::PathBuf::from("real.txt"));
         assert!(result.is_err());
+    }
+    #[test]
+    fn scan_invalid_dir() {
+        let result = scan("../../").unwrap_or(Vec::new());
+        assert_eq!(result, Vec::<String>::new());
     }
 }
 
