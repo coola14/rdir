@@ -62,7 +62,7 @@ fn scan(root_dir: &str) -> io::Result<Vec<String>> {
     Ok(f)
 }
 
-fn stat_selected(fname: String, path_index: Vec<String>) -> io::Result<FileStat> {
+fn stat_selected(fname: String, path_index: &[String]) -> io::Result<FileStat> {
     if !path_index.contains(&fname) {
         return Err(io::Error::new(io::ErrorKind::NotFound, "not found"));
     }
@@ -86,6 +86,8 @@ fn main() -> io::Result<()> {
     let root_dir = args.get(1).map(|s| s.as_str()).unwrap_or("queue");
 
     let path_index = scan(root_dir)?;
+    let fstat = stat_selected("mhelpehp".to_string(), &path_index)?;
+    fstat.print()?;
     let summary = DirectorySummary {
         root_dir: root_dir.to_string(),
         path_index,
@@ -103,12 +105,12 @@ mod tests {
 
     #[test]
     fn stat_invalid_name() {
-        let err = stat_selected("bad".to_string(), vec!["real.txt".to_string()]).unwrap_err();
+        let err = stat_selected("bad".to_string(), &["other.txt".to_string()]).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
     }   
     #[test]
     fn stat_correct_name_wrong_index() -> () {
-        let result = stat_selected("real.txt".to_string(), vec!["other.txt".to_string()]);
+        let result = stat_selected("real.txt".to_string(), &["other.txt".to_string()]);
         assert!(result.is_err());
     }
 }
